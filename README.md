@@ -6,25 +6,17 @@ Fetchee is a profile data-ingestion service designed to fetch upstream profile d
 
 ## Provider scope
 
-The assessment uses a deterministic local fake upstream.
+The assessment workload and regression tests use the deterministic fake upstream.
+
+FansAPI is an optional third-party provider integration.
 
 OnlyFans does not publish a general-purpose public developer API. This project does not reverse-engineer private OnlyFans endpoints, automate login, or require Apify.
 
 Fans API documents a public-profile endpoint (`GET /api/profiles/{username}`) on its own service. This is a third-party provider API, not a direct OnlyFans API.
 
-Its documentation describes:
-
-- 24-hour public-profile caching.
-- Zero credits for cache hits and one credit for an uncached upstream request.
-- A 60-request/minute Free-plan rate limit.
-- Profile data wrapped in `data`, including a `favoritedCount` field.
-
 The documented public-profile endpoint does not guarantee a monotonically increasing upstream `revision`, which is required by the assessment's revision-protected writer. A local timestamp is not treated as an upstream revision.
 
-Relevant documentation:
-- [Profile endpoint](https://docs.fansapi.com/api-reference/public-profiles/get-profile-details)
-- [Credit and cache rules](https://docs.fansapi.com/introduction/essentials/credits)
-- [Rate limits](https://docs.fansapi.com/introduction/essentials/rate-limits)
+Therefore, the fake provider is the authoritative source for testing revision ordering.
 
 ## 1. Failure reproduction
 
@@ -235,7 +227,7 @@ The overlap lock expires after the worker timeout but before Redis redelivery.
 
 These values should remain correctly ordered if any timeout is changed. The HTTP timeout should remain comfortably below the job timeout.
 
-The job has a Laravel delivery-attempt ceiling of 20 because delayed releases count as queue attempts.
+The job uses retryUntil() to bound queue deliveries to a ten-minute window. Delayed releases, including cooldown releases, may consume queue deliveries without making another upstream request. Separately, the domain retry policy limits actual failed upstream attempts to five.
 
 The domain retry limit is separately capped at five failed upstream attempts and a ten-minute window. This separates queue deliveries, including cooldown releases, from actual HTTP attempts.
 
@@ -350,52 +342,91 @@ Record the final test-suite output before submission.
 
 ```text
 PASS  Tests\Unit\ExampleTest
-✓ that true is true                                                                           0.02s  
+✓ that true is true                                                                           0.01s  
 
 PASS  Tests\Feature\ExampleTest
-✓ the application returns a successful response                                               2.63s  
+✓ the application returns a successful response                                               1.85s  
 
 PASS  Tests\Feature\ProfileRefreshTest
-✓ reproduction broken handler erases likes and claims success                                 0.16s  
-✓ broken handler marks http errors as successful with data set "429 rate limited"             0.05s  
-✓ broken handler marks http errors as successful with data set "500 empty body"               0.05s  
-✓ accepts both response formats and preserves complete payload                                0.09s  
-✓ invalid or failed response preserves last valid profile with data set #0                    0.06s  
-✓ invalid or failed response preserves last valid profile with data set #1                    0.07s  
-✓ invalid or failed response preserves last valid profile with data set #2                    0.06s  
-✓ invalid or failed response preserves last valid profile with data set "empty 200"           0.06s  
-✓ invalid or failed response preserves last valid profile with data set "malformed j s o n"   0.06s  
-✓ invalid or failed response preserves last valid profile with data set "missing likes"       0.06s  
-✓ invalid or failed response preserves last valid profile with data set "missing nested like… 0.06s  
-✓ invalid or failed response preserves last valid profile with data set "negative likes"      0.06s  
-✓ invalid or failed response preserves last valid profile with data set "decimal likes"       0.06s  
-✓ invalid or failed response preserves last valid profile with data set "nonnumeric likes"    0.06s  
-✓ invalid or failed response preserves last valid profile with data set "missing revision"    0.06s  
-✓ invalid or failed response preserves last valid profile with data set "string revision"     0.06s  
-✓ explicit numeric zero is valid                                                              0.07s  
-✓ replay after database write does not repeat completed run                                   0.08s  
-✓ older response arriving last cannot overwrite newer revision                                0.09s  
-✓ retries are limited and attempt history is recorded                                         0.06s  
-✓ rate limit sets cooldown and subsequent delivery skips upstream                             0.06s  
-✓ 429 honors numeric retry after header                                                       0.06s  
-✓ 429 honors http date retry after header                                                     0.06s  
-✓ fansapi response is mapped and stored                                                       0.06s  
-✓ pending work is not scheduled twice                                                         0.05s  
-✓ refresh interval uses strictly greater than 100000 with data set #0                         0.06s  
-✓ refresh interval uses strictly greater than 100000 with data set #1                         0.06s  
-✓ refresh interval uses strictly greater than 100000 with data set #2                         0.07s  
-✓ horizon has separate normal and throttled worker pools                                      0.03s  
+✓ reproduction broken handler erases likes and claims success                                 0.06s  
+✓ broken handler marks http errors as successful with data set "429 rate limited"             0.02s  
+✓ broken handler marks http errors as successful with data set "500 empty body"               0.02s  
+✓ accepts both response formats and preserves complete payload                                0.04s  
+✓ invalid or failed response preserves last valid profile with data set #0                    0.04s  
+✓ invalid or failed response preserves last valid profile with data set #1                    0.03s  
+✓ invalid or failed response preserves last valid profile with data set #2                    0.03s  
+✓ invalid or failed response preserves last valid profile with data set "empty 200"           0.03s  
+✓ invalid or failed response preserves last valid profile with data set "malformed j s o n"   0.03s  
+✓ invalid or failed response preserves last valid profile with data set "missing likes"       0.03s  
+✓ invalid or failed response preserves last valid profile with data set "missing nested like… 0.03s  
+✓ invalid or failed response preserves last valid profile with data set "negative likes"      0.03s  
+✓ invalid or failed response preserves last valid profile with data set "decimal likes"       0.03s  
+✓ invalid or failed response preserves last valid profile with data set "nonnumeric likes"    0.03s  
+✓ invalid or failed response preserves last valid profile with data set "missing revision"    0.03s  
+✓ invalid or failed response preserves last valid profile with data set "string revision"     0.03s  
+✓ explicit numeric zero is valid                                                              0.03s  
+✓ replay after database write does not repeat completed run                                   0.04s  
+✓ older response arriving last cannot overwrite newer revision                                0.05s  
+✓ retries are limited and attempt history is recorded                                         0.03s  
+✓ rate limit sets cooldown and subsequent delivery skips upstream                             0.03s  
+✓ 429 honors numeric retry after header                                                       0.03s  
+✓ 429 honors http date retry after header                                                     0.03s  
+✓ fansapi response is mapped and stored                                                       0.03s  
+✓ pending work is not scheduled twice                                                         0.02s  
+✓ rate limited job moves from normal to throttled queue                                       0.03s  
+✓ refresh interval uses strictly greater than 100000 with data set #0                         0.03s  
+✓ refresh interval uses strictly greater than 100000 with data set #1                         0.03s  
+✓ refresh interval uses strictly greater than 100000 with data set #2                         0.03s  
+✓ horizon has separate normal and throttled worker pools                                      0.01s  
 
-Tests:    31 passed (105 assertions)
-Duration: 4.79s
+Tests:    32 passed (109 assertions)
+Duration: 2.89s
 ```
-
-A redacted log excerpt should also demonstrate:
-
-- A 429 response and cooldown.
-- Healthy-account completion during the cooldown.
-- Limited-account recovery after the cooldown.
 
 ## 11. Time spent
 
 Total time spent: Approximately 12 hours.
+
+## Unfinished Work and Engineering Trade-offs
+
+The implementation focuses on the assessment's highest-priority requirements: retrieving and validating profile data, protecting previously accepted data, and demonstrating recovery from upstream failures.
+
+The following work remains incomplete:
+
+### 1. Atomic queue dispatch
+
+When an account receives a rate limit response, the implementation updates the refresh run's queue metadata and dispatches a replacement job to the throttled queue.
+
+These operations are not atomic. If the application process terminates after the database update but before the replacement job is published, the run could remain marked as queued without an actual job in Redis.
+
+A production implementation should use a transactional outbox. The database transaction would persist both the state change and a dispatch intent. A separate publisher would deliver pending intents to Redis, with retries and duplicate-safe processing.
+
+This was identified but not implemented within the assessment.
+
+### 2. Real worker-crash and Redis-redelivery testing
+
+The replay test invokes the handler again after its database work has committed. It verifies the completed-run guard but does not simulate terminating a Horizon worker before acknowledgement or waiting for Redis reservation expiry.
+
+A process-level fault-injection test remains outstanding.
+
+### 3. Dynamic rate-limit classification and fair scheduling
+
+The current implementation uses two fixed queue lanes. This demonstrates isolation for the supplied healthy and rate-limited accounts, but it does not dynamically redistribute already-queued jobs when an account becomes rate-limited.
+
+A production implementation would need to classify work according to the provider's actual rate-limit scope and use dynamic routing, partitioning or a fair dispatcher.
+
+### 4. Production-scale validation
+
+The local workload demonstrates the intended behaviour but does not establish capacity for 50 million jobs per day.
+
+Load testing, memory profiling, database throughput benchmarking, Redis capacity testing and production alert delivery remain outstanding.
+
+### Why the above areas were not prioritised
+
+The assessment allocates 70% of its marks to profile data retrieval. I therefore prioritised response parsing, validation, preservation of last-known-good data, revision protection and regression coverage.
+
+The next priority was queue recovery and account isolation: bounded retries, cooldown handling, overlapping-job protection and the separate Horizon worker pools.
+
+Observability and scaling were addressed through structured logs, workload reporting, timeout configuration, operational guidance and capacity-planning considerations.
+
+The transactional outbox, process-level crash testing and production-scale benchmarking were identified as further engineering work rather than implemented without sufficient time to validate them properly.

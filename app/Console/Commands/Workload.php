@@ -56,7 +56,7 @@ class Workload extends Command
         $jobClass = $this->option('broken') ? BrokenRefresh::class : RefreshProfile::class;
 
         for ($i = 0; $i < $limitedCount; $i++) {
-            dispatch($jobClass::start('limited', 'limited', config('profiles.throttled_queue')));
+            dispatch($jobClass::start('limited', 'limited', config('profiles.normal_queue')));
         }
 
         for ($i = 0; $i < $healthyCount; $i++) {

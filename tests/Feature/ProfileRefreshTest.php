@@ -19,6 +19,7 @@ class ProfileRefreshTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        Queue::fake();
 
         config([
             'profiles.source' => 'fake',
@@ -207,7 +208,7 @@ class ProfileRefreshTest extends TestCase
     {
         $this->respond(['', 429]);
 
-        $job = RefreshProfile::start('madison420ivy', 'test-account')->withFakeQueueInteractions();
+        $job = RefreshProfile::start('madison420ivy', 'test-account', config('profiles.throttled_queue'))->withFakeQueueInteractions();
         app()->call([$job, 'handle']);
         $job->assertReleased();
 
@@ -221,7 +222,7 @@ class ProfileRefreshTest extends TestCase
         $sequence = Http::sequence()->push('', 429, ['Retry-After' => '7']);
         Http::fake(['https://fake.upstream/profiles/*' => $sequence]);
 
-        $job = RefreshProfile::start('madison420ivy', 'test-account')->withFakeQueueInteractions();
+        $job = RefreshProfile::start('madison420ivy', 'test-account', config('profiles.throttled_queue'))->withFakeQueueInteractions();
         app()->call([$job, 'handle']);
 
         $job->assertReleased(7);
@@ -233,7 +234,7 @@ class ProfileRefreshTest extends TestCase
         $sequence = Http::sequence()->push('', 429, ['Retry-After' => $retryAt]);
         Http::fake(['https://fake.upstream/profiles/*' => $sequence]);
 
-        $job = RefreshProfile::start('madison420ivy', 'test-account')->withFakeQueueInteractions();
+        $job = RefreshProfile::start('madison420ivy', 'test-account', config('profiles.throttled_queue'))->withFakeQueueInteractions();
         app()->call([$job, 'handle']);
 
         $job->assertReleased(12);
@@ -261,6 +262,47 @@ class ProfileRefreshTest extends TestCase
 
         Queue::assertPushedTimes(RefreshProfile::class, 1);
         $this->assertSame(1, DB::table('refresh_runs')->where('username', 'madison420ivy')->count());
+    }
+
+    public function test_rate_limited_job_moves_from_normal_to_throttled_queue(): void
+    {
+        $this->respond(['', 429]);
+
+        $normalQueue = config('profiles.normal_queue');
+        $throttledQueue = config('profiles.throttled_queue');
+
+        // Start the job on the normal queue.
+        $job = RefreshProfile::start(
+            'madison420ivy',
+            'test-account',
+            $normalQueue
+        )->withFakeQueueInteractions();
+
+        // Execute the job and process the 429 response.
+        app()->call([$job, 'handle']);
+
+        // A replacement job should be dispatched to the throttled queue.
+        Queue::assertPushedOn(
+            $throttledQueue,
+            RefreshProfile::class,
+            fn (RefreshProfile $queuedJob) =>
+                $queuedJob->runId === $job->runId
+                && $queuedJob->username === 'madison420ivy'
+        );
+
+        // Only one replacement job should have been dispatched.
+        Queue::assertPushedTimes(RefreshProfile::class, 1);
+
+        // The refresh run should now identify the throttled queue.
+        $this->assertSame(
+            $throttledQueue,
+            DB::table('refresh_runs')
+                ->where('id', $job->runId)
+                ->value('queue_name')
+        );
+
+        // The upstream request was actually made.
+        Http::assertSentCount(1);
     }
 
     #[DataProvider('refreshIntervals')]

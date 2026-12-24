@@ -87,7 +87,7 @@ class RefreshProfile implements ShouldQueue
         if ($wait > 0) {
             $delay = $wait + random_int(0, 2);
             $this->log('cooldown_release', ['delay' => $delay]);
-            $this->release($delay);
+            $this->postpone($delay);
             return;
         }
 
@@ -221,7 +221,7 @@ class RefreshProfile implements ShouldQueue
         $profile->update(['last_error' => $error, 'last_error_at' => now()]);
         $run->update(['last_enqueued_at' => now()]);
         $this->log('retry', ['error' => $error, 'delay' => $delay, 'failures' => $failures]);
-        $this->release($delay);
+        $error === 'http_429' ? $this->postpone($delay) : $this->release($delay);
     }
 
     private function giveUp(Profile $profile, string $error): void
@@ -314,6 +314,20 @@ class RefreshProfile implements ShouldQueue
     private function cooldownKey(): string
     {
         return 'profile-refresh:cooldown:'.hash('sha256', $this->accountKey);
+    }
+
+    private function postpone(int $delay): void
+    {
+        $throttled = config('profiles.throttled_queue');
+
+        if ($this->queue === $throttled) {
+            $this->release($delay);
+            return;
+        }
+
+        $this->run()->update(['queue_name' => $throttled, 'last_enqueued_at' => now()]);
+        dispatch((new static($this->username, $this->runId, $this->accountKey))
+            ->onConnection($this->connection)->onQueue($throttled)->delay($delay));
     }
 
     protected function run()
