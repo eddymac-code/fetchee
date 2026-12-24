@@ -66,7 +66,78 @@ For a real provider, `accountKey` must represent the actual rate-limit scope, su
 
 The two-queue arrangement demonstrates isolation for a small workload. A production system handling millions of accounts would require dynamic account classification or a fair dispatcher and partitioning strategy.
 
-## 3. Setup
+## 3. Setup and installation
+
+### Requirements
+
+Ensure the following are installed and running:
+
+- PHP 8.3 or later.
+- Composer.
+- MySQL.
+- Redis.
+- Node.js and npm (for frontend dependencies, if required).
+
+### 3.1 Extract and install dependencies
+
+Extract the submitted ZIP, open a terminal in the project directory and run:
+
+```bash
+cd fetchee
+
+composer install
+npm ci
+```
+
+`npm ci` uses the versions recorded in `package-lock.json`. If the project does not require frontend asset compilation, installing Node dependencies is optional.
+
+### 3.2 Configure the environment
+
+Copy the example environment file:
+
+```bash
+cp .env.example .env
+```
+
+Generate the application key:
+
+```bash
+php artisan key:generate
+```
+
+Open `.env` and configure the local environment.
+
+At minimum, check the following settings:
+
+```env
+APP_ENV=local
+APP_DEBUG=true
+APP_URL=http://localhost:8000
+
+DB_CONNECTION=mysql
+DB_HOST=127.0.0.1
+DB_PORT=3307
+DB_DATABASE=fetchee
+DB_USERNAME=root
+DB_PASSWORD=
+
+QUEUE_CONNECTION=redis
+CACHE_STORE=redis
+
+REDIS_CLIENT=predis
+REDIS_HOST=127.0.0.1
+REDIS_PASSWORD=null
+REDIS_PORT=6379
+
+SCOUT_DRIVER=database
+PROFILE_SOURCE=fake
+```
+
+Adjust the database credentials, port and Redis settings to match your local installation.
+
+Keep `PROFILE_SOURCE=fake` for the assessment workload and automated tests. No external provider account or API key is required for the default setup.
+
+### 3.3 Create the databases
 
 Create the application and test databases:
 
@@ -75,35 +146,148 @@ CREATE DATABASE fetchee CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE DATABASE fetchee_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 ```
 
-Copy `.env.example` to `.env` and configure the local MySQL credentials.
+Run the application migrations:
 
 ```bash
-composer install
-cp .env.example .env   # if .env does not already exist
-php artisan key:generate
 php artisan migrate
 ```
 
-The example environment assumes MySQL on port `3307` and Predis. Adjust the port if the local MySQL server listens elsewhere.
+### 3.4 Run the tests
 
-Ensure Redis is running and reachable at the configured host and port.
+The test environment is configured through `phpunit.xml` to use the separate `fetchee_test` database.
 
-The test suite uses `fetchee_test`. Verify `DB_PORT`, `DB_HOST`, `DB_USERNAME` and `DB_PASSWORD` in `phpunit.xml` or the test environment before running tests. Tests should not run migrations against the development database.
-
-Run the test suite:
+Verify that its database connection settings are correct before running:
 
 ```bash
 php artisan test
 ```
 
-Laravel Scout uses its database engine (`SCOUT_DRIVER=database`), so no external search service is required.
+The test suite uses Laravel's database testing facilities to prepare the required schema.
 
-Example search:
+If you prefer to migrate the testing database separately, configure a dedicated `.env.testing` with the test database credentials, then run:
+
+```bash
+php artisan migrate --env=testing
+```
+
+Do not point the testing environment at the development database.
+
+### 3.5 Start the application and queue workers
+
+Start the Laravel development server:
+
+```bash
+php artisan serve
+```
+
+In another terminal, start Horizon:
+
+```bash
+php artisan horizon
+```
+
+Optionally, start the scheduler in a third terminal:
+
+```bash
+php artisan schedule:work
+```
+
+Horizon is available at:
+
+```text
+http://localhost:8000/horizon
+```
+
+It provides visibility into the configured supervisors, queues and job processing.
+
+If you change environment configuration while Horizon is running, restart the workers so they load the updated configuration.
+
+### 3.6 Optional: Test live profile retrieval through FansAPI
+
+Fetchee includes an optional integration with FansAPI, a third-party public-profile data provider. This is separate from the deterministic fake upstream used by the assessment workload.
+
+To test it:
+
+1. Create an account and API key through the [FansAPI dashboard](https://app.onlyfansapi.com/api-keys).
+2. Update `.env`:
+
+```env
+PROFILE_SOURCE=fansapi
+FANSAPI_KEY=your_api_key
+PROFILE_HTTP_TIMEOUT=30
+```
+
+3. Clear cached configuration:
+
+```bash
+php artisan config:clear
+```
+
+4. Restart Horizon so the workers load the updated environment.
+
+5. Open Tinker:
 
 ```bash
 php artisan tinker
->>> App\Models\Profile::search('madison')->get();
 ```
+
+6. Make the test profile eligible for refresh:
+
+```php
+App\Models\Profile::where('username', 'madison420ivy')
+    ->update([
+        'next_refresh_at' => null,
+        'pending_until' => null,
+    ]);
+```
+
+7. Schedule the refresh:
+
+```bash
+php artisan profiles:schedule madison420ivy
+```
+
+8. Inspect the result:
+
+```bash
+php artisan profiles:report
+```
+
+Compare the stored likes count with the corresponding public profile.
+
+The provider may return cached data. Its response does not include the monotonically increasing upstream revision required by the assessment, so the integration uses a locally observed timestamp for ordering rather than claiming an upstream revision.
+
+**Important:** Keep the API key in `.env`. Do not commit it or include it in the submitted ZIP.
+
+After testing live retrieval, restore the deterministic fake source:
+
+```env
+PROFILE_SOURCE=fake
+```
+
+Then clear configuration and restart Horizon again before running the assessment workload.
+
+### 3.7 Reproduce the assessment workload
+
+With Redis and Horizon running, execute the broken-handler scenario:
+
+```bash
+php artisan profiles:workload --broken
+php artisan profiles:report
+```
+
+Then run the corrected implementation:
+
+```bash
+php artisan profiles:workload
+php artisan profiles:report
+```
+
+The default workload dispatches 20 jobs for the rate-limited account and 5 for the healthy account.
+
+Run the report during the cooldown and again after it expires to observe queue isolation, retry behaviour and recovery.
+
+For additional workload details and expected results, see the sections below.
 
 ## 4. Running the queue and reproducing the workload
 
