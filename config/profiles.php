@@ -7,6 +7,8 @@ return [
     */
     'source' => env('PROFILE_SOURCE', 'fake'),
     'upstream_url' => env('PROFILE_UPSTREAM_URL', 'https://fake.upstream'),
+    'fansapi_url' => env('FANSAPI_URL', 'https://app.fansapi.com'),
+    'fansapi_key' => env('FANSAPI_KEY'),
     'http_timeout' => (int) env('PROFILE_HTTP_TIMEOUT', 10),
     'connect_timeout' => (int) env('PROFILE_CONNECT_TIMEOUT', 3),
     'max_failures' => (int) env('PROFILE_MAX_FAILURES', 5),

@@ -239,6 +239,19 @@ class ProfileRefreshTest extends TestCase
         $job->assertReleased(12);
     }
 
+    public function test_fansapi_response_is_mapped_and_stored(): void
+    {
+        config(['profiles.source' => 'fansapi', 'profiles.fansapi_url' => 'https://app.fansapi.com']);
+        Http::fake(['app.fansapi.com/*' => Http::response([
+            'data' => ['username' => 'madison420ivy', 'favoritedCount' => 130000],
+        ])]);
+
+        $this->refresh();
+
+        $this->assertSame(130000, (int) $this->profile()->likes);
+        $this->assertSame('observed_at', $this->profile()->data['revision_source']);
+    }
+
     public function test_pending_work_is_not_scheduled_twice(): void
     {
         Queue::fake();

@@ -48,7 +48,7 @@ class Workload extends Command
                     'last_error' => null,
                     'last_error_at' => null,
                     'next_refresh_at' => null,
-                    'pending_until' => null,
+                    'pending_until' => now()->addHour(), // keeps the scheduler out of the measurement
                 ],
             );
         }

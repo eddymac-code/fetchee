@@ -11,12 +11,8 @@ Artisan::command('profiles:report', function () {
     foreach ($runs->groupBy('username') as $username => $profileRuns) {
         $successful = $profileRuns->whereIn('outcome', ['updated', 'unchanged'])->count();
         $totalAttempts = (int) $profileRuns->sum('attempts');
-        $waitingTimes = $profileRuns
-            ->filter(fn ($run) => $run->finished_at === null
-                && ($run->last_started_at === null || ($run->last_enqueued_at && $run->last_enqueued_at > $run->last_started_at)))
-            ->pluck('last_enqueued_at')
-            ->filter();
-        $oldest = $waitingTimes->min();
+        // Age of the oldest job not yet finished, including ones waiting to retry.
+        $oldest = $profileRuns->whereNull('finished_at')->min('queued_at');
         $oldestAge = $oldest ? max(0, now()->timestamp - \Carbon\Carbon::parse($oldest)->timestamp) : 0;
 
         $this->line(sprintf(

@@ -24,8 +24,7 @@ class RefreshProfile implements ShouldQueue
 {
     use InteractsWithQueue, Queueable, SerializesModels;
 
-    /** Queue releases count as attempts too; our domain retry limit is separate. */
-    public int $tries = 20;
+    // No $tries: retryUntil() takes precedence. Upstream failures are capped by max_failures.
     public int $timeout = 75;
     public int $maxExceptions = 3;
 
